@@ -1,14 +1,20 @@
-import { useState } from 'react';
-import { usePersistentState } from '../hooks/usePersistentState';
+import { Dispatch, SetStateAction, useState } from 'react';
+import { useSchedule } from '../hooks/useSchedule';
 import { shareLabel, useShare } from '../hooks/useShare';
 import {
   calculateNerdDough, formatGrams, YEAST_TYPE_LABEL, yeastForType, yeastDilutionTip, buildNerdShareText,
   yeastPctForConditions, equivalentHoursAt20, waterTempFor, MixingMethod, getSourdoughEstimates,
   includedInTotal, preFermentName, PreFermentType,
 } from '../lib/dough';
-import { DEFAULT_NERD, NerdState, parseNerdState } from '../lib/state';
+import { pizzasFromFlour } from '../lib/amount';
+import { nerdRecipe, Recipe, recipeLink } from '../lib/recipes';
+import { nerdPlan } from '../lib/schedule';
+import { DEFAULT_NERD, NerdState } from '../lib/state';
+import AmountCard from './AmountCard';
 import { HYDRATION_OPTIONS, YEAST_TYPE_OPTIONS } from './CalculatorView';
-import { Collapsible, Row, Segmented, SliderRow, Stepper } from './ui';
+import SaveRecipe from './SaveRecipe';
+import ScheduleCard from './ScheduleCard';
+import { Collapsible, Row, Segmented, SliderRow } from './ui';
 
 type LeaveningType = 'yeast' | 'sourdough';
 
@@ -27,8 +33,11 @@ function formatHours(h: number): string {
   return Number.isInteger(h) ? `${h}h` : `${h.toFixed(1)}h`;
 }
 
-export default function NerdModeView() {
-  const [state, setState] = usePersistentState('pizzacalc.nerd.v1', parseNerdState);
+export default function NerdModeView({ state, setState, onSave }: {
+  state: NerdState;
+  setState: Dispatch<SetStateAction<NerdState>>;
+  onSave: (name: string, recipe: Recipe) => boolean;
+}) {
   const update = (partial: Partial<NerdState>) => setState(prev => ({ ...prev, ...partial }));
   const [perBallOpen, setPerBallOpen] = useState(false);
   const [bakersOpen, setBakersOpen] = useState(false);
@@ -59,9 +68,9 @@ export default function NerdModeView() {
     : null;
   const waterTempLabel = `${Math.round(Math.min(40, Math.max(2, waterTempC)))}°C`;
 
-  const result = calculateNerdDough({
+  const doughFor = (numBalls: number) => calculateNerdDough({
     ballWeight: state.ballWeight,
-    numBalls: state.pizzas,
+    numBalls,
     hydration: state.hydration,
     saltPct: state.saltRatio,
     yeastPct: modelYeastPct,
@@ -75,15 +84,29 @@ export default function NerdModeView() {
     starterPct: state.starterPct,
     wholeGrainPct,
   });
+  // The starter's flour is already in the starter, so it does not come out of the bag
+  const onePizza = doughFor(1);
+  const amount = pizzasFromFlour(state.flourGrams, onePizza.flour - (onePizza.finalMix.starterFlour ?? 0));
+  const pizzas = state.amountMode === 'flour' ? amount.pizzas : state.pizzas;
+  const result = doughFor(pizzas);
+  const schedule = useSchedule('nerd', () => nerdPlan(state));
   const { preFerment, finalMix } = result;
   const included = includedInTotal(result);
   const finalYeastTip = finalMix.yeast == null ? null : yeastDilutionTip(finalMix.yeast, finalMix.water);
   const preFermentYeastTip = preFerment && yeastDilutionTip(preFerment.yeast, preFerment.water);
 
-  const shareText = () => buildNerdShareText(result, [
-    ...(isSourdough ? [] : [`Fermentation: ${result.yeastLabel}`]),
-    `Water temperature: ${waterTempLabel} (target dough ${state.targetDoughC}°C)`,
-  ]);
+  const recipe = nerdRecipe(state, pizzas);
+  const recipeName = [
+    ...(hasPreFerment ? [preFermentName(preFermentType)] : []), isSourdough ? 'sourdough' : 'dough',
+  ].join(' ').replace(/^./, c => c.toUpperCase());
+  const shareText = () => [
+    buildNerdShareText(result, [
+      ...(isSourdough ? [] : [`Fermentation: ${result.yeastLabel}`]),
+      `Water temperature: ${waterTempLabel} (target dough ${state.targetDoughC}°C)`,
+    ]),
+    ...(!isSourdough && schedule.text ? [schedule.text] : []),
+    `Open in Pizzacalc: ${recipeLink(recipeName, recipe)}`,
+  ].join('\n\n');
 
   const wholeGrainLabel =
     wholeGrainPct === 0 ? '100% white flour'
@@ -182,6 +205,8 @@ export default function NerdModeView() {
         </section>
       )}
 
+      {!isSourdough && <ScheduleCard schedule={schedule} />}
+
       <section className="card">
         <span className="card-label">Water Temperature</span>
         <SliderRow label="Target dough temp" value={state.targetDoughC} min={18} max={28} step={0.5} suffix="°C" decimals={1}
@@ -206,10 +231,7 @@ export default function NerdModeView() {
         </p>
       </section>
 
-      <section className="card">
-        <span className="card-label">Amount of Pizzas</span>
-        <Stepper label="Amount of pizzas" value={state.pizzas} min={1} max={50} onChange={pizzas => update({ pizzas })} />
-      </section>
+      <AmountCard value={state} amount={amount} ballWeight={state.ballWeight} onChange={update} />
 
       <section className="card">
         <Segmented label="Hydration" options={HYDRATION_OPTIONS} value={state.hydration}
@@ -356,6 +378,7 @@ export default function NerdModeView() {
       <button className="calc-btn" onClick={() => share('Pizzacalc Nerd Mode Recipe', shareText())}>
         {shareLabel(status, 'Copy / Share Recipe')}
       </button>
+      <SaveRecipe suggestedName={recipeName} onSave={name => onSave(name, recipe)} />
     </div>
   );
 }

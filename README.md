@@ -17,6 +17,9 @@ Give it a ball weight and a number of pizzas; it gives you flour, water, salt, y
 - **Style presets** — Neapolitan, New York, Sicilian, Detroit, same-day Quick dough, and a no-knead dough
 - **Correct baker's percentages** — every ingredient is a fraction of flour weight, back-solved so the total sums to your target
 - **Four fermentation profiles** — 48h in the fridge, overnight at a cool room temp (~12h at 18–20°C), 9h room-temp, or 3h same-day
+- **Dinner-time planner** — say when you want to eat and get a start time for every step
+- **Plan by flour** — enter how much flour you have and see how many pizzas it makes
+- **Saved recipes** — with notes on how the dough turned out, and links to share them
 - **Temperature guidance** — water, bulk and ball-rest temperatures for every profile
 - **Step-by-step method** — follows the chosen fermentation profile, kneaded or no-knead, round or pan, through to baking
 - **Hydration options** — 60%, 65%, 70%, 75%
@@ -101,13 +104,21 @@ pizzacalc-pwa/
 │   ├── App.tsx
 │   ├── lib/
 │   │   ├── dough.ts                  # Calculation logic, presets, method steps
-│   │   └── state.ts                  # Saved inputs and their validation
+│   │   ├── state.ts                  # Saved inputs and their validation
+│   │   ├── schedule.ts               # Works backwards from dinner time
+│   │   ├── amount.ts                 # Pizzas from a given amount of flour
+│   │   └── recipes.ts                # Saved recipes and share links
 │   ├── context/SettingsContext.tsx   # localStorage-backed settings
-│   ├── hooks/                        # Persistent state, sharing
+│   ├── hooks/                        # Persistent state, sharing, schedule, saved recipes
 │   └── components/
 │       ├── CalculatorView.tsx
 │       ├── RecipesView.tsx
 │       ├── NerdModeView.tsx
+│       ├── SavedView.tsx
+│       ├── ScheduleCard.tsx
+│       ├── AmountCard.tsx
+│       ├── SaveRecipe.tsx
+│       ├── IncomingRecipeDialog.tsx
 │       ├── Navigation.tsx
 │       ├── UpdateBanner.tsx
 │       └── ui.tsx                    # Shared rows, sliders, dialogs
@@ -117,6 +128,17 @@ pizzacalc-pwa/
 ---
 
 ## Changelog
+
+### 1.5.0
+
+**New**
+- "When do you want to eat?": pick a time and get a schedule from mixing to baking, in the Calculator and for yeast doughs in Nerd Mode
+  - Suggests another fermentation when there is too little time or steps would fall into the night
+  - The 48h dough adapts its time in the fridge (24–42 hours) to the time you have
+  - The schedule is part of the shared recipe text
+- "Flour I have": enter your flour and see how many pizzas it makes and how much is left over
+- Save recipes under a name, with notes on how they turned out, in the new Saved tab
+- Recipe links: shared recipes contain a link that opens the same dough in Pizzacalc. The recipe is stored in the link itself, nothing is uploaded, and your notes stay private
 
 ### 1.4.0
 

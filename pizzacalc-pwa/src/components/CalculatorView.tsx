@@ -1,13 +1,19 @@
-import { useState } from 'react';
+import { Dispatch, SetStateAction, useState } from 'react';
 import { useSettings, yeastPctFor, YEAST_SETTING } from '../context/SettingsContext';
-import { usePersistentState } from '../hooks/usePersistentState';
+import { useSchedule } from '../hooks/useSchedule';
 import { shareLabel, useShare } from '../hooks/useShare';
+import { pizzasFromFlour } from '../lib/amount';
 import {
   calculateDough, formatGrams, YEAST_TYPE_LABEL, YeastType, yeastDilutionTip, fermentationHint,
   buildShareText, buildMethodSteps, PRESETS, PizzaPreset, FERMENTATION_LABELS, FERMENTATION_SCHEDULES,
 } from '../lib/dough';
-import { CalcState, DEFAULT_CALC, parseCalcState } from '../lib/state';
-import { Collapsible, Modal, Row, Segmented, SliderRow, Stepper } from './ui';
+import { calculatorRecipe, Recipe, recipeLink } from '../lib/recipes';
+import { calculatorPlan, suggestFermentation } from '../lib/schedule';
+import { CalcState, DEFAULT_CALC } from '../lib/state';
+import AmountCard from './AmountCard';
+import SaveRecipe from './SaveRecipe';
+import ScheduleCard from './ScheduleCard';
+import { Collapsible, Modal, Row, Segmented, SliderRow } from './ui';
 
 export const HYDRATION_OPTIONS = [0.60, 0.65, 0.70, 0.75].map(h => ({ value: h, label: `${Math.round(h * 100)}%` }));
 export const YEAST_TYPE_OPTIONS: { value: YeastType; label: string }[] = [
@@ -23,9 +29,12 @@ const YEAST_SLIDERS = {
   '3 hours': { min: 0.50, max: 2.50, step: 0.10, decimals: 2 },
 };
 
-export default function CalculatorView() {
+export default function CalculatorView({ calc, setCalc, onSave }: {
+  calc: CalcState;
+  setCalc: Dispatch<SetStateAction<CalcState>>;
+  onSave: (name: string, recipe: Recipe) => boolean;
+}) {
   const { settings, updateSettings, resetToDefault } = useSettings();
-  const [calc, setCalc] = usePersistentState('pizzacalc.calculator.v1', parseCalcState);
   const update = (partial: Partial<CalcState>) => setCalc(prev => ({ ...prev, ...partial }));
   const [showPresets, setShowPresets] = useState(false);
   const [perBallOpen, setPerBallOpen] = useState(false);
@@ -38,9 +47,9 @@ export default function CalculatorView() {
     ? calc.yeastOverride.pct
     : yeastPctFor(settings, calc.fermentation);
 
-  const result = calculateDough({
+  const doughFor = (numBalls: number) => calculateDough({
     ballWeight: settings.ballWeight,
-    numBalls: calc.pizzas,
+    numBalls,
     hydration: calc.hydration,
     saltPct: settings.saltRatio,
     yeastPct,
@@ -49,6 +58,16 @@ export default function CalculatorView() {
     sugarPct: settings.includeSugar ? settings.sugarRatio : null,
     yeastLabel: calc.fermentation,
   });
+  const amount = pizzasFromFlour(calc.flourGrams, doughFor(1).flour);
+  const pizzas = calc.amountMode === 'flour' ? amount.pizzas : calc.pizzas;
+  const result = doughFor(pizzas);
+
+  const schedule = useSchedule(`${calc.fermentation}/${calc.method}/${calc.style}`,
+    minutes => calculatorPlan(calc.fermentation, calc.method, calc.style, minutes));
+  const atNight = schedule.status === 'ok' && schedule.steps.some(s => s.night);
+  const suggestion = schedule.eatAt && (schedule.status === 'late' || atNight)
+    ? suggestFermentation(calc.method, calc.style, schedule.eatAt, schedule.now, atNight)
+    : null;
 
   const applyPreset = (p: PizzaPreset) => {
     updateSettings({
@@ -73,7 +92,8 @@ export default function CalculatorView() {
 
   const reset = () => {
     resetToDefault();
-    setCalc({ ...DEFAULT_CALC, pizzas: calc.pizzas });
+    const { amountMode, flourGrams } = calc;
+    setCalc({ ...DEFAULT_CALC, pizzas: calc.pizzas, amountMode, flourGrams });
   };
 
   const preset = PRESETS.find(p => p.name === calc.presetName);
@@ -86,11 +106,11 @@ export default function CalculatorView() {
     (preset.includeOil && settings.oliveOilRatio !== preset.oilPct) ||
     settings.includeSugar !== preset.includeSugar ||
     (preset.includeSugar && settings.sugarRatio !== preset.sugarPct) ||
-    calc.yeastOverride?.pct !== preset.yeastPct
+    yeastPct !== (preset.yeastPct ?? yeastPctFor(settings, preset.yeastLabel))
   );
   const presetLabel = preset ? preset.name + (isCustomized ? ' · customized' : '') : 'Choose a preset';
 
-  const schedule = FERMENTATION_SCHEDULES[calc.fermentation];
+  const temps = FERMENTATION_SCHEDULES[calc.fermentation];
   const yeastRowLabel = YEAST_TYPE_LABEL[result.yeastType];
   const dilutionTip = yeastDilutionTip(result.yeast, result.water);
   const shortNoKnead = calc.method === 'no-knead' && (calc.fermentation === '3 hours' || calc.fermentation === '9 hours');
@@ -100,6 +120,14 @@ export default function CalculatorView() {
     sugar: result.sugar != null,
     yeastType: result.yeastType,
   });
+
+  const recipe = calculatorRecipe(calc, settings, pizzas, yeastPct);
+  const recipeName = preset ? preset.name + (isCustomized ? ' (customized)' : '') : 'My pizza dough';
+  const shareText = () => [
+    buildShareText(result),
+    ...(schedule.text ? [schedule.text] : []),
+    `Open in Pizzacalc: ${recipeLink(recipeName, recipe)}`,
+  ].join('\n\n');
 
   return (
     <div className="view">
@@ -125,10 +153,10 @@ export default function CalculatorView() {
         </div>
       </section>
 
-      <section className="card">
-        <span className="card-label">Amount of Pizzas</span>
-        <Stepper label="Amount of pizzas" value={calc.pizzas} min={1} max={50} onChange={pizzas => update({ pizzas })} />
-      </section>
+      <ScheduleCard schedule={schedule} suggestion={suggestion !== calc.fermentation ? suggestion : null}
+        onUseSuggestion={fermentation => update({ fermentation })} />
+
+      <AmountCard value={calc} amount={amount} ballWeight={settings.ballWeight} onChange={update} />
 
       <section className="card">
         <Segmented label="Hydration" options={HYDRATION_OPTIONS} value={calc.hydration}
@@ -211,9 +239,9 @@ export default function CalculatorView() {
 
       <section className="card">
         <h2>Temperatures</h2>
-        <Row label="Water" value={schedule.waterTemp} />
-        <Row label="Bulk fermentation" value={schedule.bulkTemp} />
-        <Row label={calc.style === 'pan' ? 'Rest in the pan' : 'Ball rest'} value={`${schedule.ballRest} at room temp`} />
+        <Row label="Water" value={temps.waterTemp} />
+        <Row label="Bulk fermentation" value={temps.bulkTemp} />
+        <Row label={calc.style === 'pan' ? 'Rest in the pan' : 'Ball rest'} value={`${temps.ballRest} at room temp`} />
       </section>
 
       <Collapsible title="Method" open={methodOpen} onToggle={() => setMethodOpen(o => !o)}>
@@ -246,9 +274,10 @@ export default function CalculatorView() {
         {result.sugar != null && <Row label="Sugar" value={`${settings.sugarRatio.toFixed(2)}%`} />}
       </Collapsible>
 
-      <button className="calc-btn" onClick={() => share('Pizzacalc Recipe', buildShareText(result))}>
+      <button className="calc-btn" onClick={() => share('Pizzacalc Recipe', shareText())}>
         {shareLabel(status, 'Copy / Share Recipe')}
       </button>
+      <SaveRecipe suggestedName={recipeName} onSave={name => onSave(name, recipe)} />
 
       {showPresets && (
         <Modal title="Choose a Preset" onClose={() => setShowPresets(false)}>
