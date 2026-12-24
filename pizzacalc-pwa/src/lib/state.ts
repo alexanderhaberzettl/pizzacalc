@@ -2,6 +2,7 @@ import {
   BakeStyle, DoughMethod, FERMENTATION_LABELS, FermentationLabel, MixingMethod,
   PRESETS, PreFermentType, YeastType,
 } from './dough';
+import { AmountMode } from './amount';
 
 /**
  * Everything the views remember between visits. Stored data can come from an
@@ -29,6 +30,8 @@ export function oneOf<T extends string>(v: unknown, options: readonly T[], fallb
 
 export interface CalcState {
   pizzas: number;
+  amountMode: AmountMode;
+  flourGrams: number;      // used when amountMode is 'flour'
   hydration: number;
   fermentation: FermentationLabel;
   presetName: string | null;
@@ -40,6 +43,8 @@ export interface CalcState {
 
 export const DEFAULT_CALC: CalcState = {
   pizzas: 1,
+  amountMode: 'pizzas',
+  flourGrams: 1000,
   hydration: 0.65,
   fermentation: 'Overnight',
   presetName: null,
@@ -54,6 +59,8 @@ export function parseCalcState(stored: unknown): CalcState {
   const override = asFields(s.yeastOverride);
   return {
     pizzas: Math.round(num(s.pizzas, 1, 50, d.pizzas)),
+    amountMode: oneOf(s.amountMode, ['pizzas', 'flour'], d.amountMode),
+    flourGrams: num(s.flourGrams, 0, 50000, d.flourGrams),
     hydration: num(s.hydration, 0.5, 1, d.hydration),
     fermentation: oneOf(s.fermentation, FERMENTATION_LABELS, d.fermentation),
     presetName: PRESETS.some(p => p.name === s.presetName) ? s.presetName as string : null,
@@ -72,6 +79,8 @@ export function parseCalcState(stored: unknown): CalcState {
 
 export interface NerdState {
   pizzas: number;
+  amountMode: AmountMode;
+  flourGrams: number;      // used when amountMode is 'flour'
   hydration: number;
   isSourdough: boolean;
   yeastType: YeastType;
@@ -98,6 +107,8 @@ export interface NerdState {
 
 export const DEFAULT_NERD: NerdState = {
   pizzas: 2,
+  amountMode: 'pizzas',
+  flourGrams: 1000,
   hydration: 0.65,
   isSourdough: false,
   yeastType: 'instant',
@@ -127,6 +138,8 @@ export function parseNerdState(stored: unknown): NerdState {
   const d = DEFAULT_NERD;
   return {
     pizzas: Math.round(num(s.pizzas, 1, 50, d.pizzas)),
+    amountMode: oneOf(s.amountMode, ['pizzas', 'flour'], d.amountMode),
+    flourGrams: num(s.flourGrams, 0, 50000, d.flourGrams),
     hydration: num(s.hydration, 0.5, 1, d.hydration),
     isSourdough: bool(s.isSourdough, d.isSourdough),
     yeastType: oneOf(s.yeastType, ['instant', 'fresh'], d.yeastType),

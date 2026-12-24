@@ -1,6 +1,6 @@
 import { FC } from 'react';
 
-export type Tab = 'calculator' | 'recipes' | 'nerd';
+export type Tab = 'calculator' | 'recipes' | 'saved' | 'nerd';
 
 interface Props {
   active: Tab;
@@ -43,6 +43,14 @@ function BookIcon() {
   );
 }
 
+function BookmarkIcon() {
+  return (
+    <svg {...ICON_PROPS}>
+      <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" />
+    </svg>
+  );
+}
+
 function FlaskIcon() {
   return (
     <svg {...ICON_PROPS}>
@@ -57,6 +65,7 @@ function FlaskIcon() {
 const TABS: { id: Tab; label: string; Icon: FC }[] = [
   { id: 'calculator', label: 'Calculator', Icon: CalcIcon },
   { id: 'recipes', label: 'Recipe', Icon: BookIcon },
+  { id: 'saved', label: 'Saved', Icon: BookmarkIcon },
   { id: 'nerd', label: 'Nerd Mode', Icon: FlaskIcon },
 ];
 

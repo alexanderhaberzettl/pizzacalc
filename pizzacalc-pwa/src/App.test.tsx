@@ -1,13 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
+import { defaultSettings } from './context/SettingsContext';
+import { calculatorRecipe, recipeLink } from './lib/recipes';
+import { DEFAULT_CALC } from './lib/state';
 
 vi.mock('virtual:pwa-register/react', () => ({
   useRegisterSW: () => ({ needRefresh: [false, () => {}], updateServiceWorker: () => {} }),
 }));
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  window.location.hash = '';
+});
 afterEach(cleanup);
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -98,5 +104,101 @@ describe('accessibility', () => {
     for (const slider of screen.getAllByRole('slider')) {
       expect((slider as HTMLInputElement).labels!.length).toBe(1);
     }
+  });
+});
+
+describe('amount from flour', () => {
+  it('plans whole pizzas and keeps the number when switching back', async () => {
+    render(<App />);
+    await userEvent.click(button('Flour I have'));
+    // 335 g balls at 65% need ~200 g flour each
+    expect(screen.getByRole('status').textContent).toMatch(/Makes 5 pizzas of 335 g/);
+    expect(value('Total Batch', 'Total')).toBe('1675 g');
+    fireEvent.change(screen.getByLabelText('Flour (g)'), { target: { value: '150' } });
+    expect(screen.getByRole('status').textContent).toMatch(/needs 200 g flour/);
+    fireEvent.change(screen.getByLabelText('Flour (g)'), { target: { value: '700' } });
+    await userEvent.click(button('Number of pizzas'));
+    expect(value('Total Batch', 'Total')).toBe('1005 g');
+  });
+});
+
+describe('schedule', () => {
+  const setTime = (msFromNow: number) => {
+    const d = new Date(Date.now() + msFromNow);
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    fireEvent.change(screen.getByLabelText('Pizza on the table at'), { target: { value: local } });
+  };
+  const HOUR = 3600000;
+
+  it('starts with a plan that works', async () => {
+    render(<App />);
+    await userEvent.click(button('When do you want to eat?'));
+    expect(screen.getByText('Mix flour and water')).toBeTruthy();
+    expect(screen.queryByText(/should have been started/)).toBeNull();
+  });
+
+  it('offers a dough that fits when time is short', async () => {
+    render(<App />);
+    await userEvent.click(button('When do you want to eat?'));
+    setTime(5 * HOUR);
+    expect(screen.getByText(/should have been started/)).toBeTruthy();
+    await userEvent.click(button('Switch to “3 hours”'));
+    expect(screen.queryByText(/should have been started/)).toBeNull();
+    expect(button('3 hours').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('asks for a new time once it has passed', async () => {
+    render(<App />);
+    await userEvent.click(button('When do you want to eat?'));
+    setTime(-HOUR);
+    expect(screen.getByText(/This time has passed/)).toBeTruthy();
+  });
+});
+
+describe('saved recipes', () => {
+  it('saves, keeps notes, reopens and deletes', async () => {
+    const { unmount } = render(<App />);
+    await applyPreset('Detroit');
+    await userEvent.click(button('Increase amount of pizzas'));
+    await userEvent.click(button('Save Recipe'));
+    await userEvent.clear(screen.getByLabelText('Name'));
+    await userEvent.type(screen.getByLabelText('Name'), 'Friday pan');
+    await userEvent.click(button('Save'));
+    await applyPreset('Neapolitan');
+    unmount();
+
+    render(<App />);
+    await userEvent.click(button('Saved'));
+    expect(screen.getByText('Friday pan')).toBeTruthy();
+    expect(screen.getByText('2 × 340 g · 70% hydration · 9 hours')).toBeTruthy();
+    await userEvent.type(screen.getByLabelText('Notes'), 'Great crust');
+    await userEvent.click(button('Calculator'));
+    await userEvent.click(button('Saved'));
+    expect((screen.getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('Great crust');
+
+    await userEvent.click(button('Open'));
+    expect(button(/Style Preset/).textContent).toMatch(/Detroit$/);
+    expect(value('Total Batch', 'Total')).toBe('680 g');
+
+    await userEvent.click(button('Saved'));
+    await userEvent.click(button('Delete'));
+    await userEvent.click(button('Keep'));
+    expect(screen.getByText('Friday pan')).toBeTruthy();
+    await userEvent.click(button('Delete'));
+    await userEvent.click(button('Delete for good'));
+    expect(screen.queryByText('Friday pan')).toBeNull();
+  });
+
+  it('asks before a link replaces the current dough', async () => {
+    const recipe = calculatorRecipe({ ...DEFAULT_CALC, fermentation: '3 hours' }, { ...defaultSettings, ballWeight: 200 }, 4, 1.5);
+    window.location.hash = new URL(recipeLink('From a friend', recipe)).hash;
+    render(<App />);
+    expect(screen.getByRole('dialog').textContent).toMatch(/From a friend/);
+    expect(value('Total Batch', 'Total')).toBe('335 g');
+    expect(window.location.hash).toBe('');
+    await userEvent.click(button('Open'));
+    expect(value('Total Batch', 'Total')).toBe('800 g');
+    // The sender's yeast applies to this dough only
+    expect(JSON.parse(localStorage.getItem('pizzacalc.settings.v4')!).yeast3h).toBe(defaultSettings.yeast3h);
   });
 });

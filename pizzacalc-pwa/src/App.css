@@ -237,6 +237,119 @@ body {
   flex-shrink: 0;
 }
 
+/* Form fields */
+.field-label {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+
+.recipe-preset-desc + .field-label { margin-top: 12px; }
+
+.text-input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  /* 16px keeps iOS from zooming in on focus */
+  font: inherit;
+  font-size: 16px;
+}
+
+textarea.text-input { resize: vertical; }
+
+.modal .text-input { margin-bottom: 16px; }
+
+.flour-result {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.notice {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-light);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.notice .small-btn { display: block; margin-top: 8px; }
+
+.empty {
+  margin: 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.small-btn {
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.small-btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.small-btn.danger { color: var(--danger); }
+
+/* Schedule */
+.timeline {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+
+.timeline li {
+  display: flex;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.timeline li:last-child {
+  border-bottom: none;
+  font-weight: 700;
+}
+
+.timeline time {
+  flex: 0 0 124px;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.night-tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--accent-light);
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
 /* Result rows */
 .row {
   display: flex;
