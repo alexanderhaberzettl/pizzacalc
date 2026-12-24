@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import {
   PRESETS,
   PizzaPreset,
@@ -7,13 +7,19 @@ import {
   FERMENTATION_SCHEDULES,
   FermentationLabel,
   DoughMethod,
+  BakeStyle,
 } from '../lib/dough';
 import { defaultSettings } from '../context/SettingsContext';
+import { FERMENTATION_OPTIONS } from './CalculatorView';
+import { Segmented } from './ui';
 
-const FERMENTATION_OPTIONS: FermentationLabel[] = ['48 hours', 'Overnight', '9 hours', '3 hours'];
 const METHOD_OPTIONS: { value: DoughMethod; label: string }[] = [
   { value: 'kneaded', label: 'Kneaded' },
   { value: 'no-knead', label: 'No-knead' },
+];
+const STYLE_OPTIONS: { value: BakeStyle; label: string }[] = [
+  { value: 'round', label: 'Round' },
+  { value: 'pan', label: 'Pan' },
 ];
 
 function StatPill({ label, value }: { label: string; value: string }) {
@@ -41,6 +47,8 @@ function PresetCard({ preset }: { preset: PizzaPreset }) {
         <StatPill label="Fermentation" value={preset.yeastLabel} />
         <StatPill label="Ferment temp" value={FERMENTATION_SCHEDULES[preset.yeastLabel].bulkTemp} />
         {preset.method === 'no-knead' && <StatPill label="Method" value="No-knead" />}
+        {preset.style === 'pan' && <StatPill label="Baked in" value="Pan" />}
+        {preset.yeastPct != null && <StatPill label="Yeast" value={`${preset.yeastPct}%`} />}
         {preset.includeOil && <StatPill label="Olive oil" value={`${preset.oilPct}%`} />}
         {preset.includeSugar && <StatPill label="Sugar" value={`${preset.sugarPct}%`} />}
       </div>
@@ -76,6 +84,7 @@ function DefaultSettingsCard() {
 export default function RecipesView() {
   const [fermentation, setFermentation] = useState<FermentationLabel>('Overnight');
   const [method, setMethod] = useState<DoughMethod>('kneaded');
+  const [style, setStyle] = useState<BakeStyle>('round');
   const schedule = FERMENTATION_SCHEDULES[fermentation];
   const shortNoKnead = method === 'no-knead' && (fermentation === '3 hours' || fermentation === '9 hours');
 
@@ -85,30 +94,17 @@ export default function RecipesView() {
 
       <h2 style={{ marginBottom: 12 }}>How to make the dough</h2>
       <section className="card">
-        <label className="card-label">Fermentation</label>
-        <div className="segmented">
-          {FERMENTATION_OPTIONS.map(t => (
-            <button
-              key={t}
-              className={fermentation === t ? 'seg active' : 'seg'}
-              onClick={() => setFermentation(t)}
-            >{t}</button>
-          ))}
+        <Segmented label="Fermentation" options={FERMENTATION_OPTIONS} value={fermentation} onChange={setFermentation} />
+        <div className="card-group">
+          <Segmented label="Method" options={METHOD_OPTIONS} value={method} onChange={setMethod} />
         </div>
-        <label className="card-label" style={{ marginTop: 12 }}>Method</label>
-        <div className="segmented">
-          {METHOD_OPTIONS.map(m => (
-            <button
-              key={m.value}
-              className={method === m.value ? 'seg active' : 'seg'}
-              onClick={() => setMethod(m.value)}
-            >{m.label}</button>
-          ))}
+        <div className="card-group">
+          <Segmented label="Pizza shape" options={STYLE_OPTIONS} value={style} onChange={setStyle} />
         </div>
         <div className="stat-pills" style={{ marginTop: 12 }}>
           <StatPill label="Water" value={schedule.waterTemp} />
           <StatPill label="Bulk" value={schedule.bulkTemp} />
-          <StatPill label="Ball rest" value={schedule.ballRest} />
+          <StatPill label={style === 'pan' ? 'Rest in the pan' : 'Ball rest'} value={schedule.ballRest} />
         </div>
         {shortNoKnead && (
           <p className="hint" style={{ marginTop: 8 }}>
@@ -118,7 +114,7 @@ export default function RecipesView() {
       </section>
       <section className="card">
         <ol className="recipe-steps">
-          {buildMethodSteps(fermentation, method).map((step, i) => <li key={i}>{step}</li>)}
+          {buildMethodSteps(fermentation, method, { style }).map(step => <li key={step}>{step}</li>)}
         </ol>
       </section>
 

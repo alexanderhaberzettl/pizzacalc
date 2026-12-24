@@ -18,16 +18,16 @@ Give it a ball weight and a number of pizzas; it gives you flour, water, salt, y
 - **Correct baker's percentages** — every ingredient is a fraction of flour weight, back-solved so the total sums to your target
 - **Four fermentation profiles** — 48h in the fridge, overnight at a cool room temp (~12h at 18–20°C), 9h room-temp, or 3h same-day
 - **Temperature guidance** — water, bulk and ball-rest temperatures for every profile
-- **Step-by-step method** — follows the chosen fermentation profile, kneaded or no-knead
+- **Step-by-step method** — follows the chosen fermentation profile, kneaded or no-knead, round or pan, through to baking
 - **Hydration options** — 60%, 65%, 70%, 75%
 - **Optional oil & sugar** — toggleable with adjustable percentages
 - **Per-ball + total batch** results, plus the raw baker's percentages
 - **Instant dry or fresh yeast** — pick your yeast type; results are shown for that yeast
 - **Nerd Mode** — pre-ferments (poolish, biga, tiga), sourdough, whole grain, yeast calculated from time and temperature (room + fridge), and a water temperature calculator
 - **Copy/share recipe** — Web Share API with clipboard fallback, includes fermentation notes
-- **Persistent settings** — saved in `localStorage`
+- **Remembers your dough** — inputs and settings are saved in `localStorage`
 - **Dark mode** — follows system preference
-- **Installable PWA** — works offline, installs to home screen on iOS and Android
+- **Installable PWA** — works offline after the first visit, installs to home screen on iOS and Android, and asks before updating
 
 ---
 
@@ -77,11 +77,16 @@ water = 3 × target − kitchen − flour − kneading heat   (4 × target − �
 
 ## Running locally
 
+Needs Node 22.12 or newer.
+
 ```bash
 cd pizzacalc-pwa
 npm install
-npm start          # dev server on http://localhost:3000
-npm run build      # production build into ./build
+npm start            # dev server on http://localhost:3000/pizzacalc/
+npm test             # unit and UI tests
+npm run typecheck    # TypeScript
+npm run build        # production build into ./build
+npm run preview      # serve the production build (offline support only works here)
 ```
 
 ---
@@ -90,20 +95,59 @@ npm run build      # production build into ./build
 
 ```
 pizzacalc-pwa/
+├── index.html
+├── vite.config.ts                    # Build, offline support, tests
 ├── src/
-│   ├── lib/dough.ts                  # Calculation logic + presets
+│   ├── App.tsx
+│   ├── lib/
+│   │   ├── dough.ts                  # Calculation logic, presets, method steps
+│   │   └── state.ts                  # Saved inputs and their validation
 │   ├── context/SettingsContext.tsx   # localStorage-backed settings
+│   ├── hooks/                        # Persistent state, sharing
 │   └── components/
 │       ├── CalculatorView.tsx
 │       ├── RecipesView.tsx
 │       ├── NerdModeView.tsx
-│       └── Navigation.tsx
+│       ├── Navigation.tsx
+│       ├── UpdateBanner.tsx
+│       └── ui.tsx                    # Shared rows, sliders, dialogs
 └── public/
 ```
 
 ---
 
 ## Changelog
+
+### 1.4.0
+
+**New**
+- Works offline after the first visit, and asks before switching to a new version
+- Results update as you type; the Calculate button is gone
+- Your dough is remembered when you switch tabs or close the app
+- Method steps cover the whole way to the oven, with baking temperature and time, and separate steps for pan pizzas (Sicilian, Detroit)
+- Tip for weighing tiny yeast amounts with a yeast solution
+
+**Fixes**
+- Results could belong to earlier inputs; Nerd Mode could show poolish amounts under the title "Biga"
+- With fresh yeast, the ingredients added up to more than the total (about 16 g too much for 4 × 280 g with the 3h dough)
+- Nerd Mode: the total batch counted the sourdough starter twice; the final mix now adds up to the total
+- Nerd Mode: yeast in the pre-ferment of a sourdough was missing from the total
+- Switching on olive oil or sugar after a preset without it added 0 g
+- Method steps said "bake" before "shape your pizza"; the no-knead steps left out oil and sugar
+
+**Recipe adjustments**
+- Babish No-Knead preset: yeast 0.08% → 0.15%, the amount in Jim Lahey's recipe
+
+**Accessibility**
+- Presets can be opened, chosen and closed with the keyboard
+- Sliders and buttons have labels for screen readers
+- Darker accent color and better text contrast in light and dark mode
+
+**Infrastructure**
+- Moved from Create React App to Vite and Vitest
+- Tests and type checks run before every deployment and on pull requests
+- Removed the 1.5-second splash screen and its 756 KB image
+- Added the MIT license file
 
 ### 1.3.1
 
@@ -139,4 +183,4 @@ pizzacalc-pwa/
 
 ## License
 
-MIT
+[MIT](LICENSE)

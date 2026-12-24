@@ -1,4 +1,4 @@
-import React from 'react';
+import { FC } from 'react';
 
 export type Tab = 'calculator' | 'recipes' | 'nerd';
 
@@ -16,6 +16,7 @@ const ICON_PROPS = {
   strokeWidth: 1.8,
   strokeLinecap: 'round' as const,
   strokeLinejoin: 'round' as const,
+  'aria-hidden': true,
 };
 
 function CalcIcon() {
@@ -53,7 +54,7 @@ function FlaskIcon() {
 }
 
 
-const TABS: { id: Tab; label: string; Icon: React.FC }[] = [
+const TABS: { id: Tab; label: string; Icon: FC }[] = [
   { id: 'calculator', label: 'Calculator', Icon: CalcIcon },
   { id: 'recipes', label: 'Recipe', Icon: BookIcon },
   { id: 'nerd', label: 'Nerd Mode', Icon: FlaskIcon },
@@ -63,13 +64,14 @@ export default function Navigation({ active, onChange }: Props) {
   return (
     <nav className="bottom-nav">
       <div className="nav-brand">
-        <img src="/pizzacalc/splashscreen.png" alt="" className="nav-brand-icon" />
+        <img src={`${import.meta.env.BASE_URL}logo192.png`} alt="" className="nav-brand-icon" />
         <span className="nav-brand-name">Pizzacalc</span>
       </div>
       {TABS.map(({ id, label, Icon }) => (
         <button
           key={id}
           className={active === id ? 'nav-item active' : 'nav-item'}
+          aria-current={active === id ? 'page' : undefined}
           onClick={() => onChange(id)}
         >
           <span className="nav-icon"><Icon /></span>
