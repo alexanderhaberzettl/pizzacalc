@@ -1,24 +1,13 @@
-import React, { useState, useEffect } from 'react';
-import './App.css';
+import { useState } from 'react';
 import CalculatorView from './components/CalculatorView';
 import RecipesView from './components/RecipesView';
 import NerdModeView from './components/NerdModeView';
-import SplashScreen from './components/SplashScreen';
-import Navigation from './components/Navigation';
+import Navigation, { Tab } from './components/Navigation';
+import UpdateBanner from './components/UpdateBanner';
 import { SettingsProvider } from './context/SettingsContext';
 
-function App() {
-  const [showSplash, setShowSplash] = useState(true);
-  const [tab, setTab] = useState('calculator');
-
-  useEffect(() => {
-    const timer = setTimeout(() => setShowSplash(false), 1500);
-    return () => clearTimeout(timer);
-  }, []);
-
-  if (showSplash) {
-    return <SplashScreen />;
-  }
+export default function App() {
+  const [tab, setTab] = useState<Tab>('calculator');
 
   return (
     <SettingsProvider>
@@ -29,9 +18,8 @@ function App() {
           {tab === 'nerd' && <NerdModeView />}
         </main>
         <Navigation active={tab} onChange={setTab} />
+        <UpdateBanner />
       </div>
     </SettingsProvider>
   );
 }
-
-export default App;

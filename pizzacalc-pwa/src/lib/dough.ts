@@ -2,16 +2,17 @@ export interface DoughResult {
   flour: number;
   water: number;
   salt: number;
-  yeast: number;
+  yeast: number;          // grams of the chosen yeast type
   oil: number | null;
   sugar: number | null;
   totalWeight: number;
   ballWeight: number;
   numBalls: number;
   hydrationPct: number;
-  yeastPct: number;
+  yeastPct: number;       // % of flour, in the chosen yeast type
   saltPct: number;
   yeastLabel: string;
+  yeastType: YeastType;
 }
 
 export interface DoughInput {
@@ -19,10 +20,11 @@ export interface DoughInput {
   numBalls: number;
   hydration: number;      // 0-1
   saltPct: number;        // % of flour
-  yeastPct: number;       // % of flour
+  yeastPct: number;       // % of flour, always as instant dry yeast
   oilPct: number | null;  // % of flour (null = disabled)
   sugarPct: number | null;
   yeastLabel: string;
+  yeastType?: YeastType;  // yeast that is actually weighed in (default: instant)
 }
 
 /**
@@ -34,19 +36,23 @@ export function calculateDough(input: DoughInput): DoughResult {
   const numBalls = Math.max(1, Math.min(50, Math.floor(input.numBalls)));
   const ballWeight = Math.max(50, Math.min(1000, input.ballWeight));
   const total = ballWeight * numBalls;
+  const yeastType = input.yeastType ?? 'instant';
+  // Fresh yeast weighs ~3x as much, so it has to be part of the equation:
+  // converting it afterwards would push the dough above the target weight.
+  const yeastPct = yeastForType(input.yeastPct, yeastType);
 
   const denom =
     1 +
     input.hydration +
     input.saltPct / 100 +
-    input.yeastPct / 100 +
+    yeastPct / 100 +
     (input.oilPct ?? 0) / 100 +
     (input.sugarPct ?? 0) / 100;
 
   const flour = total / denom;
   const water = flour * input.hydration;
   const salt = flour * input.saltPct / 100;
-  const yeast = flour * input.yeastPct / 100;
+  const yeast = flour * yeastPct / 100;
   const oil = input.oilPct == null ? null : flour * input.oilPct / 100;
   const sugar = input.sugarPct == null ? null : flour * input.sugarPct / 100;
 
@@ -57,9 +63,10 @@ export function calculateDough(input: DoughInput): DoughResult {
     totalWeight: sum,
     ballWeight, numBalls,
     hydrationPct: input.hydration * 100,
-    yeastPct: input.yeastPct,
+    yeastPct,
     saltPct: input.saltPct,
     yeastLabel: input.yeastLabel,
+    yeastType,
   };
 }
 
@@ -73,14 +80,26 @@ export const YEAST_TYPE_LABEL: Record<YeastType, string> = {
   fresh: 'Yeast (fresh)',
 };
 
-/** All calculations work in instant dry yeast; converts to the chosen type. */
+/** Converts an instant dry yeast amount (g or %) to the chosen yeast type. */
 export function yeastForType(instantDry: number, type: YeastType): number {
   return type === 'fresh' ? instantDry * FRESH_YEAST_FACTOR : instantDry;
 }
 
-/** Formats an instant dry yeast amount as the chosen yeast type */
-export function formatYeast(instantDry: number, type: YeastType): string {
-  return `${formatGrams(yeastForType(instantDry, type))} ${type === 'fresh' ? 'fresh' : 'instant dry'}`;
+/** Formats a yeast amount that is already in the given yeast type */
+export function formatYeast(amount: number, type: YeastType): string {
+  return `${formatGrams(amount)} ${type === 'fresh' ? 'fresh' : 'instant dry'}`;
+}
+
+/**
+ * Less than a gram of yeast is hard to weigh on a kitchen scale. Suggests a
+ * 1 g : 100 g yeast solution, or null when it is not needed or would replace
+ * too much of the dough's water.
+ */
+export function yeastDilutionTip(yeastGrams: number, waterGrams: number): string | null {
+  if (yeastGrams <= 0 || yeastGrams >= 1) return null;
+  const solution = Math.round(yeastGrams * 100);
+  if (solution < 1 || solution > waterGrams / 2) return null;
+  return `Hard to weigh? Dissolve 1 g yeast in 100 g water and use ${solution} g of that liquid. Then use ${solution} g less water in the dough.`;
 }
 
 /** Formats grams: 3 decimals under 1g, 1 decimal under 10g, integer above. */
@@ -102,33 +121,41 @@ export interface PizzaPreset {
   yeastLabel: FermentationLabel;
   ballWeight: number;
   method: DoughMethod;
+  style: BakeStyle;
+  /** Own yeast amount (% of flour, instant dry) instead of the fermentation profile's */
+  yeastPct?: number;
 }
 
 export const PRESETS: PizzaPreset[] = [
   { name: 'Neapolitan', description: '60% hydration, overnight at cool room temp, no oil/sugar',
     hydration: 0.60, saltPct: 2.8, includeOil: false, oilPct: 0,
-    includeSugar: false, sugarPct: 0, yeastLabel: 'Overnight', ballWeight: 250, method: 'kneaded' },
+    includeSugar: false, sugarPct: 0, yeastLabel: 'Overnight', ballWeight: 250, method: 'kneaded', style: 'round' },
   { name: 'New York', description: '65% hydration, oil + sugar, 1–2 day cold ferment in the fridge',
     hydration: 0.65, saltPct: 2.0, includeOil: true, oilPct: 2.0,
-    includeSugar: true, sugarPct: 1.5, yeastLabel: '48 hours', ballWeight: 260, method: 'kneaded' },
+    includeSugar: true, sugarPct: 1.5, yeastLabel: '48 hours', ballWeight: 260, method: 'kneaded', style: 'round' },
   { name: 'Sicilian', description: '70% hydration, olive oil, pan pizza',
     hydration: 0.70, saltPct: 2.2, includeOil: true, oilPct: 3.0,
-    includeSugar: false, sugarPct: 0, yeastLabel: '9 hours', ballWeight: 500, method: 'kneaded' },
+    includeSugar: false, sugarPct: 0, yeastLabel: '9 hours', ballWeight: 500, method: 'kneaded', style: 'pan' },
   { name: 'Detroit', description: '70% hydration, olive oil, deep pan',
     hydration: 0.70, saltPct: 2.0, includeOil: true, oilPct: 2.0,
-    includeSugar: false, sugarPct: 0, yeastLabel: '9 hours', ballWeight: 340, method: 'kneaded' },
+    includeSugar: false, sugarPct: 0, yeastLabel: '9 hours', ballWeight: 340, method: 'kneaded', style: 'pan' },
   { name: 'Quick (3h)', description: 'Higher yeast, same-day dough',
     hydration: 0.65, saltPct: 2.0, includeOil: false, oilPct: 0,
-    includeSugar: false, sugarPct: 0, yeastLabel: '3 hours', ballWeight: 280, method: 'kneaded' },
+    includeSugar: false, sugarPct: 0, yeastLabel: '3 hours', ballWeight: 280, method: 'kneaded', style: 'round' },
   { name: 'Babish No-Knead', description: '70% hydration, no kneading, overnight at room temp. Based on Basics with Babish / Jim Lahey method.',
     hydration: 0.70, saltPct: 3.2, includeOil: false, oilPct: 0,
-    includeSugar: false, sugarPct: 0, yeastLabel: 'Overnight', ballWeight: 220, method: 'no-knead' },
+    includeSugar: false, sugarPct: 0, yeastLabel: 'Overnight', ballWeight: 220, method: 'no-knead', style: 'round',
+    // Lahey uses 1 g active dry yeast per 500 g flour, i.e. ~0.15% instant dry.
+    yeastPct: 0.15 },
 ];
 
 // ─── Fermentation schedules ───────────────────────────────────────────────────
 
 export type FermentationLabel = '48 hours' | 'Overnight' | '9 hours' | '3 hours';
 export type DoughMethod = 'kneaded' | 'no-knead';
+export type BakeStyle = 'round' | 'pan';
+
+export const FERMENTATION_LABELS: FermentationLabel[] = ['48 hours', 'Overnight', '9 hours', '3 hours'];
 
 export interface FermentationSchedule {
   /** Where the bulk fermentation happens */
@@ -184,46 +211,86 @@ export function fermentationHint(label: string): string {
   }
 }
 
-/** Step-by-step method for a fermentation schedule and dough method. */
-export function buildMethodSteps(label: FermentationLabel, method: DoughMethod): string[] {
-  const sch = FERMENTATION_SCHEDULES[label];
-  const finalRest = `Let the balls rest covered at room temperature for ${sch.ballRest}, until relaxed and slightly puffy, then bake.`;
-  const storage = sch.fridge
-    ? []
-    : ['Alternatively, the balls can be refrigerated for up to two days or frozen. Always let cold dough warm up at room temperature for 2–3 hours before baking.'];
+/** What is known about the dough. Leave a field out for generic instructions. */
+export interface MethodOptions {
+  style?: BakeStyle;
+  oil?: boolean;
+  sugar?: boolean;
+  yeastType?: YeastType;
+}
 
-  if (method === 'no-knead') {
+/** Picks the wording for an ingredient that is used, not used, or unknown. */
+function optional(used: boolean | undefined, yes: string, unknown: string): string {
+  return used === undefined ? unknown : used ? yes : '';
+}
+
+/** Dividing, final rest, shaping and baking. */
+function finishingSteps(sch: FermentationSchedule, style: BakeStyle): string[] {
+  const fromFridge = sch.fridge ? 'Take the dough out of the fridge and divide it' : 'Divide the dough';
+
+  if (style === 'pan') {
     return [
-      `Prepare the water at ${sch.waterTemp}.`,
-      'Whisk flour, salt and yeast in a large bowl. Add the water and stir with a spoon until no dry flour remains. The dough will be shaggy and sticky — do not knead.',
-      sch.bulk + ' The long rest develops the gluten instead of kneading; the dough should more than double and be covered in bubbles.',
-      'Turn the dough out onto a well-floured surface and divide it into the number of pizzas you want.',
-      'Gently fold each piece into a ball (tuck the edges underneath) and place them seam-side down in a floured or oiled, airtight container.',
-      finalRest,
-      ...storage,
-      'Take a ball and shape your pizza with plenty of flour or semolina flour.',
+      `${fromFridge} into one piece per pan.`,
+      'Oil each pan generously. Put the dough in, turn it once so it is coated in oil, and gently press it towards the edges. If it springs back, wait 15 minutes and press again.',
+      `Let the dough rise covered in the pan at room temperature for ${sch.ballRest}, until puffy.`,
+      'Preheat the oven to 230–250°C about 30–45 minutes before baking.',
+      'Add the toppings and bake on the lowest rack for 12–18 minutes, until the edges are dark brown and crisp. Loosen the edges and lift the pizza out while it is hot.',
     ];
   }
 
+  return [
+    `${fromFridge} into the number of pizzas you want.`,
+    'Form small balls and place them seam-side down in an oiled or floured container. It is important that it is airtight (Tupperware with a little oil works well).',
+    ...(sch.fridge ? [] : [
+      'Baking later? The balls can be refrigerated for up to two days or frozen. Always let cold dough warm up at room temperature for 2–3 hours before baking.',
+    ]),
+    `Let the balls rest covered at room temperature for ${sch.ballRest}, until relaxed and slightly puffy.`,
+    'Preheat the oven as hot as it goes (250–300°C), ideally with a baking steel or stone, about 45–60 minutes before baking.',
+    'Take a ball and shape your pizza with plenty of flour or semolina flour.',
+    'Add the toppings and bake for 5–8 minutes, until the crust is well browned. In a pizza oven at 430–480°C it takes only 60–90 seconds.',
+  ];
+}
+
+/** Step-by-step method for a fermentation schedule and dough method. */
+export function buildMethodSteps(
+  label: FermentationLabel,
+  method: DoughMethod,
+  { style = 'round', oil, sugar, yeastType }: MethodOptions = {},
+): string[] {
+  const sch = FERMENTATION_SCHEDULES[label];
+
+  if (method === 'no-knead') {
+    const oilText = optional(oil, ' and olive oil', ' (and olive oil, if using)');
+    const dry = sugar ? 'flour, salt and sugar' : 'flour and salt';
+    return [
+      `Prepare the water at ${sch.waterTemp}.${yeastType === 'fresh' ? ' Dissolve the yeast in it.' : ''}`,
+      (yeastType === 'fresh'
+        ? `Whisk ${dry} in a large bowl.`
+        : `Whisk ${sugar ? 'flour, salt, sugar and yeast' : 'flour, salt and yeast'}${sugar === undefined ? ' (and sugar, if using)' : ''} in a large bowl.`)
+        + ` Add the water${oilText} and stir with a spoon until no dry flour remains. The dough will be shaggy and sticky — do not knead.`,
+      sch.bulk + ' The long rest develops the gluten instead of kneading; the dough should more than double and be covered in bubbles.',
+      'Turn the dough out onto a well-floured surface. Handle it gently from here on to keep the bubbles.',
+      ...finishingSteps(sch, style),
+    ];
+  }
+
+  const yeastStep =
+    yeastType === 'fresh' ? 'Dissolve the yeast in 3 tablespoons of it in a small container.'
+    : yeastType === 'instant' ? 'Mix 3 tablespoons of it with the yeast in a small container. (Instant dry yeast can also go straight into the flour.)'
+    : 'Mix 3 tablespoons of it with the yeast in a small container. (Needed for fresh yeast; instant dry yeast can also go straight into the flour.)';
   const short = label === '3 hours';
   return [
-    `Prepare the water at ${sch.waterTemp}. Mix 3 tablespoons of it with the yeast in a small container. (Needed for fresh yeast; instant dry yeast can also go straight into the flour.)`,
-    'Roughly mix the rest of the water with the flour (and sugar, if using). It doesn\'t need to be a homogeneous dough yet.',
+    `Prepare the water at ${sch.waterTemp}. ${yeastStep}`,
+    `Roughly mix the rest of the water with the flour${optional(sugar, ' and sugar', ' (and sugar, if using)')}. It doesn't need to be a homogeneous dough yet.`,
     'After 20 minutes, add the yeast mixture to the dough. Wipe the yeast container with a piece of dough.',
     'Sprinkle the salt over the dough, making sure it does not touch the yeast directly.',
-    'Knead the dough by hand or with a kitchen machine (at low speed) for five minutes until a homogeneous dough forms. If using olive oil, add it during the last minute.',
+    `Knead the dough by hand or with a kitchen machine (at low speed) for five minutes until a homogeneous dough forms.${optional(oil, ' Add the olive oil during the last minute.', ' If using olive oil, add it during the last minute.')}`,
     short
       ? 'Let the dough rest, well covered, for 15 minutes. Then stretch and fold it once: take the dough by the edge, pull it up, and before it tears, fold it onto the remaining piece. Repeat 4–5 times around the dough.'
       : 'Let the dough rest, well covered, for 30 minutes. After that time, stretch the dough: take the dough by the edge, pull it up, and before it tears, fold it onto the remaining piece. After 4–5 repetitions, the dough will no longer stretch.',
     ...(short ? [] : ['Repeat the previous step another 1–2 times, with 30 minutes rest in between.']),
     sch.bulk,
-    sch.fridge
-      ? 'Take the dough out of the fridge and divide it into the number of pizzas you want.'
-      : 'Divide the dough into the number of pizzas you want.',
-    'Form small balls and place them seam-side down in an oiled or floured container. It is important that it is airtight (Tupperware with a little oil works well).',
-    finalRest,
-    ...storage,
-    'Take a ball and shape your pizza with plenty of flour or semolina flour.',
+    ...finishingSteps(sch, style),
   ];
 }
 
@@ -314,6 +381,8 @@ export interface NerdDoughInput extends DoughInput {
 }
 
 export interface PreFermentBreakdown {
+  type: PreFermentType;
+  flourPct: number;       // % of total flour
   flour: number;
   water: number;
   yeast: number;
@@ -325,7 +394,9 @@ export interface NerdDoughResult extends DoughResult {
   /** True when the pre-ferment alone has at least as much yeast as needed */
   preFermentCoversYeast: boolean;
   preFerment: PreFermentBreakdown | null;
+  /** What goes into the bowl; together with pre-ferment and starter it adds up to totalWeight */
   finalMix: {
+    preFerment: number | null; // total weight of the pre-ferment
     flour: number;
     water: number;
     salt: number;
@@ -406,88 +477,81 @@ function preFermentTimeHint(type: PreFermentType): string {
   }
 }
 
+export function preFermentName(type: PreFermentType): string {
+  return type.charAt(0).toUpperCase() + type.slice(1);
+}
+
 export function calculateNerdDough(input: NerdDoughInput): NerdDoughResult {
-  // Base calculation using existing function
-  const base = calculateDough(input);
+  const hasPreFerment = input.preFermentType !== 'none';
+  const pfShare = hasPreFerment ? input.preFermentFlourPct / 100 : 0;
+  // Pre-ferment yeast as % of the total flour (instant dry)
+  const pfYeastPct = PRE_FERMENT_YEAST[input.preFermentType] * pfShare;
 
-  // Pre-ferment breakdown
+  // The pre-ferment can already hold more yeast than the whole dough needs
+  // (e.g. a biga for a long, cold ferment). Never go negative: the final mix
+  // then gets no extra yeast and the batch total is the pre-ferment's yeast.
+  // With sourdough, the pre-ferment's yeast is the only commercial yeast.
+  const preFermentCoversYeast = !input.isSourdough && hasPreFerment && pfYeastPct >= input.yeastPct;
+  const yeastPct = input.isSourdough ? pfYeastPct : Math.max(input.yeastPct, pfYeastPct);
+  const base = calculateDough({ ...input, yeastPct });
+
   let preFerment: PreFermentBreakdown | null = null;
-  let pfFlour = 0;
-  let pfWater = 0;
-  let pfYeast = 0;
-
-  if (input.preFermentType !== 'none') {
+  if (hasPreFerment) {
     const hydration = PRE_FERMENT_HYDRATIONS[input.preFermentType];
-    const yeastPct = PRE_FERMENT_YEAST[input.preFermentType];
-    pfFlour = base.flour * input.preFermentFlourPct / 100;
-    pfWater = pfFlour * hydration;
-    pfYeast = pfFlour * yeastPct / 100;
+    const flour = base.flour * pfShare;
     preFerment = {
-      flour: pfFlour,
-      water: pfWater,
-      yeast: pfYeast,
+      type: input.preFermentType,
+      flourPct: input.preFermentFlourPct,
+      flour,
+      water: flour * hydration,
+      yeast: base.flour * yeastForType(pfYeastPct, base.yeastType) / 100,
       hydrationPct: hydration * 100,
       fermentTimeHint: preFermentTimeHint(input.preFermentType),
     };
   }
 
-  // Sourdough starter
-  let starter: number | null = null;
-  let starterFlour: number | null = null;
-  let starterWater: number | null = null;
-  let starterFlourAmount = 0;
-  let starterWaterAmount = 0;
-
-  if (input.isSourdough) {
-    starter = base.flour * input.starterPct / 100;
-    // 100% hydration starter: half flour, half water
-    starterFlour = starter / 2;
-    starterWater = starter / 2;
-    starterFlourAmount = starterFlour;
-    starterWaterAmount = starterWater;
-  }
-
-  // The pre-ferment can already hold more yeast than the whole dough needs
-  // (e.g. a biga for a long, cold ferment). Never go negative: the final mix
-  // then gets no extra yeast and the batch total is the pre-ferment's yeast.
-  const preFermentCoversYeast = !input.isSourdough && pfYeast >= base.yeast && pfYeast > 0;
-  const totalYeast = input.isSourdough ? base.yeast : Math.max(base.yeast, pfYeast);
+  // 100% hydration starter: half flour, half water
+  const starter = input.isSourdough ? base.flour * input.starterPct / 100 : null;
+  const starterHalf = starter == null ? null : starter / 2;
 
   // Final mix = base minus pre-ferment minus starter contribution
   const finalMix = {
-    flour: base.flour - pfFlour - starterFlourAmount,
-    water: base.water - pfWater - starterWaterAmount,
+    preFerment: preFerment && preFerment.flour + preFerment.water + preFerment.yeast,
+    flour: base.flour - (preFerment?.flour ?? 0) - (starterHalf ?? 0),
+    water: base.water - (preFerment?.water ?? 0) - (starterHalf ?? 0),
     salt: base.salt,
-    yeast: input.isSourdough ? null : totalYeast - pfYeast,
+    yeast: input.isSourdough ? null : Math.max(0, base.yeast - (preFerment?.yeast ?? 0)),
     oil: base.oil,
     sugar: base.sugar,
-    starter: input.isSourdough ? starter : null,
-    starterFlour: input.isSourdough ? starterFlour : null,
-    starterWater: input.isSourdough ? starterWater : null,
+    starter,
+    starterFlour: starterHalf,
+    starterWater: starterHalf,
   };
 
   const wholeGrainFlour = base.flour * input.wholeGrainPct / 100;
-  const whiteFlour = base.flour - wholeGrainFlour;
 
   return {
     ...base,
-    yeast: totalYeast,
-    yeastPct: base.flour > 0 ? totalYeast / base.flour * 100 : base.yeastPct,
-    totalWeight: base.totalWeight - base.yeast + totalYeast,
     preFermentCoversYeast,
     preFerment,
     finalMix,
     wholeGrainFlour,
-    whiteFlour,
+    whiteFlour: base.flour - wholeGrainFlour,
     wholeGrainPct: input.wholeGrainPct,
   };
 }
 
-export function buildNerdShareText(
-  r: NerdDoughResult,
-  temperatureLines: string[] = [],
-  yeastType: YeastType = 'instant',
-): string {
+/** Names the parts that flour and water of the total batch already include. */
+export function includedInTotal(r: NerdDoughResult): string | null {
+  const parts = [
+    ...(r.preFerment ? [preFermentName(r.preFerment.type).toLowerCase()] : []),
+    ...(r.finalMix.starter != null ? ['starter'] : []),
+  ];
+  return parts.length ? `Includes the flour and water from the ${parts.join(' and ')}.` : null;
+}
+
+export function buildNerdShareText(r: NerdDoughResult, temperatureLines: string[] = []): string {
+  const { preFerment, finalMix, yeastType } = r;
   const lines = [
     `Pizzacalc Nerd Mode — ${r.numBalls} × ${Math.round(r.ballWeight)}g`,
     `Hydration ${Math.round(r.hydrationPct)}% · Salt ${r.saltPct.toFixed(1)}%`,
@@ -495,42 +559,39 @@ export function buildNerdShareText(
     '',
   ];
 
-  if (r.preFerment) {
-    const pfType = r.preFerment.hydrationPct === 100 ? 'Poolish'
-      : r.preFerment.hydrationPct === 55 ? 'Biga'
-      : r.preFerment.hydrationPct === 70 ? 'Tiga' : 'Pre-ferment';
-    lines.push(`── ${pfType} ──`);
-    lines.push(`Flour: ${formatGrams(r.preFerment.flour)}`);
-    lines.push(`Water: ${formatGrams(r.preFerment.water)}`);
-    lines.push(`Yeast: ${formatYeast(r.preFerment.yeast, yeastType)}`);
-    lines.push(r.preFerment.fermentTimeHint);
-    lines.push('');
-  }
-
-  if (r.finalMix.starter != null) {
-    lines.push(`── Starter ──`);
-    lines.push(`Starter: ${formatGrams(r.finalMix.starter)}`);
+  if (preFerment) {
+    lines.push(`── ${preFermentName(preFerment.type)} ──`);
+    lines.push(`Flour: ${formatGrams(preFerment.flour)}`);
+    lines.push(`Water: ${formatGrams(preFerment.water)}`);
+    lines.push(`Yeast: ${formatYeast(preFerment.yeast, yeastType)}`);
+    lines.push(preFerment.fermentTimeHint);
     lines.push('');
   }
 
   lines.push('── Final Mix ──');
-  lines.push(`Flour: ${formatGrams(r.finalMix.flour)}`);
-  lines.push(`Water: ${formatGrams(r.finalMix.water)}`);
-  lines.push(`Salt:  ${formatGrams(r.finalMix.salt)}`);
-  if (r.finalMix.yeast != null) {
+  if (preFerment && finalMix.preFerment != null) {
+    lines.push(`${preFermentName(preFerment.type)}: ${formatGrams(finalMix.preFerment)} (all of it)`);
+  }
+  if (finalMix.starter != null) lines.push(`Starter: ${formatGrams(finalMix.starter)} (100% hydration)`);
+  lines.push(`Flour: ${formatGrams(finalMix.flour)}`);
+  lines.push(`Water: ${formatGrams(finalMix.water)}`);
+  lines.push(`Salt:  ${formatGrams(finalMix.salt)}`);
+  if (finalMix.yeast != null) {
     lines.push(r.preFermentCoversYeast
       ? 'Yeast: none — the pre-ferment already has enough'
-      : `Yeast: ${formatYeast(r.finalMix.yeast, yeastType)}`);
+      : `Yeast: ${formatYeast(finalMix.yeast, yeastType)}`);
   }
-  if (r.finalMix.oil != null) lines.push(`Oil:   ${formatGrams(r.finalMix.oil)}`);
-  if (r.finalMix.sugar != null) lines.push(`Sugar: ${formatGrams(r.finalMix.sugar)}`);
+  if (finalMix.oil != null) lines.push(`Oil:   ${formatGrams(finalMix.oil)}`);
+  if (finalMix.sugar != null) lines.push(`Sugar: ${formatGrams(finalMix.sugar)}`);
 
   lines.push('');
   lines.push('── Total Batch ──');
+  const included = includedInTotal(r);
+  if (included) lines.push(included);
   lines.push(`Flour: ${formatGrams(r.flour)}`);
   lines.push(`Water: ${formatGrams(r.water)}`);
   lines.push(`Salt:  ${formatGrams(r.salt)}`);
-  if (r.finalMix.yeast != null) lines.push(`Yeast: ${formatYeast(r.yeast, yeastType)}`);
+  if (r.yeast > 0) lines.push(`Yeast: ${formatYeast(r.yeast, yeastType)}`);
   if (r.oil != null) lines.push(`Oil:   ${formatGrams(r.oil)}`);
   if (r.sugar != null) lines.push(`Sugar: ${formatGrams(r.sugar)}`);
   lines.push(`Total: ${formatGrams(r.totalWeight)}`);
@@ -544,10 +605,10 @@ export function buildNerdShareText(
   return lines.join('\n');
 }
 
-export function buildShareText(r: DoughResult, yeastType: YeastType = 'instant'): string {
+export function buildShareText(r: DoughResult): string {
   const lines = [
     `Pizzacalc — ${r.numBalls} × ${Math.round(r.ballWeight)}g`,
-    `Hydration ${Math.round(r.hydrationPct)}% · Salt ${r.saltPct.toFixed(1)}% · Yeast ${yeastForType(r.yeastPct, yeastType).toFixed(3)}% ${yeastType === 'fresh' ? 'fresh' : 'instant dry'}`,
+    `Hydration ${Math.round(r.hydrationPct)}% · Salt ${r.saltPct.toFixed(1)}% · Yeast ${r.yeastPct.toFixed(3)}% ${r.yeastType === 'fresh' ? 'fresh' : 'instant dry'}`,
     `Fermentation: ${r.yeastLabel} — ${fermentationHint(r.yeastLabel)}`,
     ...(r.yeastLabel in FERMENTATION_SCHEDULES
       ? [`Water temperature: ${FERMENTATION_SCHEDULES[r.yeastLabel as FermentationLabel].waterTemp}`]
@@ -556,7 +617,7 @@ export function buildShareText(r: DoughResult, yeastType: YeastType = 'instant')
     `Flour: ${formatGrams(r.flour)}`,
     `Water: ${formatGrams(r.water)}`,
     `Salt:  ${formatGrams(r.salt)}`,
-    `Yeast: ${formatYeast(r.yeast, yeastType)}`,
+    `Yeast: ${formatYeast(r.yeast, r.yeastType)}`,
   ];
   if (r.oil != null) lines.push(`Oil:   ${formatGrams(r.oil)}`);
   if (r.sugar != null) lines.push(`Sugar: ${formatGrams(r.sugar)}`);

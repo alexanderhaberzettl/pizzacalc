@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { YeastType } from '../lib/dough';
+import { readStorage, writeStorage } from '../hooks/usePersistentState';
+import { FermentationLabel, YeastType } from '../lib/dough';
+import { asFields, bool, num, oneOf } from '../lib/state';
 
 export interface Settings {
   ballWeight: number;             // grams per dough ball
@@ -48,7 +50,7 @@ const LEGACY_STORAGE_KEY = 'pizzacalc.settings.v3';
  * were never customized, so they move to the new default. */
 const V3_DEFAULTS: Partial<Settings> = { saltRatio: 2.0, yeast48h: 0.03, yeast9h: 0.30 };
 
-function migrateV3(parsed: Partial<Settings>): Partial<Settings> {
+function migrateV3(parsed: Record<string, unknown>): Record<string, unknown> {
   const migrated = { ...parsed };
   (Object.keys(V3_DEFAULTS) as (keyof Settings)[]).forEach(key => {
     if (migrated[key] === V3_DEFAULTS[key]) delete migrated[key];
@@ -56,28 +58,36 @@ function migrateV3(parsed: Partial<Settings>): Partial<Settings> {
   return migrated;
 }
 
+/** Checks every stored field; anything missing or invalid gets its default. */
+export function parseSettings(stored: unknown): Settings {
+  const s = asFields(stored);
+  const d = defaultSettings;
+  // Presets without oil or sugar used to store a ratio of 0
+  const ratio = (v: unknown, max: number, fallback: number) => num(v === 0 ? undefined : v, 0.5, max, fallback);
+  return {
+    ballWeight: num(s.ballWeight, 150, 750, d.ballWeight),
+    saltRatio: num(s.saltRatio, 1, 3.5, d.saltRatio),
+    includeOliveOil: bool(s.includeOliveOil, d.includeOliveOil),
+    oliveOilRatio: ratio(s.oliveOilRatio, 6, d.oliveOilRatio),
+    includeSugar: bool(s.includeSugar, d.includeSugar),
+    sugarRatio: ratio(s.sugarRatio, 5, d.sugarRatio),
+    yeastOvernight: num(s.yeastOvernight, 0.03, 0.3, d.yeastOvernight),
+    yeast48h: num(s.yeast48h, 0.05, 0.5, d.yeast48h),
+    yeast9h: num(s.yeast9h, 0.1, 0.8, d.yeast9h),
+    yeast3h: num(s.yeast3h, 0.5, 2.5, d.yeast3h),
+    yeastType: oneOf(s.yeastType, ['instant', 'fresh'], d.yeastType),
+  };
+}
+
 function loadSettings(): Settings {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return { ...defaultSettings, ...JSON.parse(raw) };
-    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (legacy) return { ...defaultSettings, ...migrateV3(JSON.parse(legacy)) };
-    return defaultSettings;
-  } catch {
-    return defaultSettings;
-  }
+  const stored = readStorage(STORAGE_KEY);
+  return parseSettings(stored ?? migrateV3(asFields(readStorage(LEGACY_STORAGE_KEY))));
 }
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const [settings, setSettings] = useState<Settings>(loadSettings);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
-    } catch {
-      /* quota / private mode — ignore */
-    }
-  }, [settings]);
+  useEffect(() => { writeStorage(STORAGE_KEY, settings); }, [settings]);
 
   const updateSettings = (partial: Partial<Settings>) => {
     setSettings(prev => ({ ...prev, ...partial }));
@@ -98,12 +108,14 @@ export function useSettings() {
   return ctx;
 }
 
-export function yeastPctFor(settings: Settings, label: string): number {
-  switch (label) {
-    case 'Overnight': return settings.yeastOvernight;
-    case '48 hours': return settings.yeast48h;
-    case '9 hours': return settings.yeast9h;
-    case '3 hours': return settings.yeast3h;
-    default: return settings.yeastOvernight;
-  }
+/** Setting that holds the yeast amount of a fermentation profile */
+export const YEAST_SETTING = {
+  '48 hours': 'yeast48h',
+  'Overnight': 'yeastOvernight',
+  '9 hours': 'yeast9h',
+  '3 hours': 'yeast3h',
+} as const satisfies Record<FermentationLabel, keyof Settings>;
+
+export function yeastPctFor(settings: Settings, label: FermentationLabel): number {
+  return settings[YEAST_SETTING[label]];
 }
